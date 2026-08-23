@@ -1,65 +1,79 @@
 #include "parser.h"
 
-int parse_pipeline(const TokenList *token_list, Pipeline *pipeline)
-{
-    Command current_command;
+typedef struct {
+    const TokenList *list;
+    size_t pos;
+} Cursor;
 
-    init_pipeline(pipeline);
-    init_command(&current_command);
+static TokenType peek_type(Cursor *c) {
+    if (c->pos < c->list->count) {
+        return c->list->tokens[c->pos].type;
+    }
+    return (TokenType)-1;
+}
 
-    for (size_t i = 0; i < token_list->count; i++) {
+static bool match_and_advance(Cursor *c, TokenType type) {
+    if (c->pos < c->list->count && c->list->tokens[c->pos].type == type) {
+        c->pos++;
+        return true;
+    }
+    return false;
+}
 
-        if (token_list->tokens[i].type == TOKEN_WORD) {
+static bool parse_arg(Cursor *c);
+static bool parse_cmd(Cursor *c);
+static bool parse_tgt(Cursor *c);
+static bool parse_bg(Cursor *c);
 
-            if (add_argument(
-                    &current_command,
-                    token_list->tokens[i].value
-                ) == -1) {
+static bool parse_arg(Cursor *c) {
+    if (c->pos >= c->list->count) return true; // epsilon
 
-                free_command(&current_command);
-                free_pipeline(pipeline);
-                return -1;
-            }
+    TokenType t = peek_type(c);
+    if (t == TOKEN_WORD) {
+        c->pos++;
+        return parse_arg(c);
+    }
+    if (t == TOKEN_LT || t == TOKEN_GT || t == TOKEN_GTGT) {
+        c->pos++;
+        return parse_tgt(c);
+    }
+    if (t == TOKEN_PIPE || t == TOKEN_SEMI) {
+        c->pos++;
+        return parse_cmd(c);
+    }
+    if (t == TOKEN_AMP) {
+        c->pos++;
+        return parse_bg(c);
+    }
+    return false;
+}
 
-        } else if (token_list->tokens[i].type == TOKEN_PIPE) {
+static bool parse_cmd(Cursor *c) {
+    if (!match_and_advance(c, TOKEN_WORD)) return false;
+    return parse_arg(c);
+}
 
-            if (current_command.argc == 0) {
-                free_command(&current_command);
-                free_pipeline(pipeline);
-                return -1;
-            }
+static bool parse_tgt(Cursor *c) {
+    if (!match_and_advance(c, TOKEN_WORD)) return false;
+    return parse_arg(c);
+}
 
-            if (add_command(
-                    pipeline,
-                    &current_command
-                ) == -1) {
+static bool parse_bg(Cursor *c) {
+    if (c->pos >= c->list->count) return true; // epsilon
+    if (match_and_advance(c, TOKEN_WORD)) {
+        return parse_arg(c);
+    }
+    return false;
+}
 
-                free_command(&current_command);
-                free_pipeline(pipeline);
-                return -1;
-            }
+bool validate_grammar(const TokenList *token_list) {
+    if (token_list->count == 0) return true; // empty LINE -> epsilon
+    Cursor c = {.list = token_list, .pos = 0};
 
-            init_command(&current_command);
-
-        } else {
-
-            free_command(&current_command);
-            free_pipeline(pipeline);
-            return -1;
+    if (match_and_advance(&c, TOKEN_WORD)) {
+        if (parse_arg(&c) && c.pos == token_list->count) {
+            return true;
         }
     }
-
-    if (current_command.argc == 0) {
-        free_command(&current_command);
-        free_pipeline(pipeline);
-        return -1;
-    }
-
-    if (add_command(pipeline, &current_command) == -1) {
-        free_command(&current_command);
-        free_pipeline(pipeline);
-        return -1;
-    }
-
-    return 0;
+    return false;
 }
