@@ -5,6 +5,7 @@
 #include "hop.h"
 #include "reveal.h"
 #include "peek.h"
+#include "locate.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -53,6 +54,8 @@ int main(void) {
                 execute_reveal((int)token_list.count, argv);
             } else if (strcmp(argv[0], "peek") == 0) {
                 execute_peek((int)token_list.count, argv);
+            } else if (strcmp(argv[0], "locate") == 0) {
+                execute_locate((int)token_list.count, argv);
             }
         }
 
