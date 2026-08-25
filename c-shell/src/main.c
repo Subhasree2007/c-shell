@@ -40,7 +40,7 @@ int main(void) {
         }
 
         if (token_list.count > 0) {
-            execute_command_with_redirection(&token_list, 0, token_list.count);
+            execute_pipeline(&token_list);
         }
 
         free_tokens(&token_list);
