@@ -40,12 +40,7 @@ int main(void) {
         }
 
         if (token_list.count > 0) {
-            char *argv[token_list.count + 1];
-            for (size_t i = 0; i < token_list.count; i++) {
-                argv[i] = token_list.tokens[i].value;
-            }
-            argv[token_list.count] = NULL;
-            execute_simple_command((int)token_list.count, argv);
+            execute_command_with_redirection(&token_list, 0, token_list.count);
         }
 
         free_tokens(&token_list);
