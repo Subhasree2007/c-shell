@@ -3,7 +3,7 @@
 #include "parser.h"
 #include "prompt.h"
 #include "hop.h"
-#include "execute.h"
+#include "pipe.h"
 
 #include <stdio.h>
 #include <stdlib.h>
