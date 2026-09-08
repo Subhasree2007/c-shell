@@ -3,7 +3,7 @@
 #include "parser.h"
 #include "prompt.h"
 #include "hop.h"
-#include "pipe.h"
+#include "sequential.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -40,7 +40,7 @@ int main(void) {
         }
 
         if (token_list.count > 0) {
-            execute_pipeline(&token_list);
+            execute_sequential_commands(&token_list);
         }
 
         free_tokens(&token_list);
