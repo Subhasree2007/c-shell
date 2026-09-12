@@ -2,6 +2,7 @@
 #include "resolve.h"
 #include "redirect.h"
 #include "execute.h"
+#include "jobs.h"
 #include "hop.h"
 #include "reveal.h"
 #include "peek.h"
@@ -11,6 +12,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <fcntl.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 
 typedef struct {
@@ -18,7 +21,19 @@ typedef struct {
     size_t end;
 } Segment;
 
-static void execute_child_stage(const TokenList *tokens, size_t start, size_t end, int in_fd, int out_fd) {
+static void execute_child_stage(const TokenList *tokens, size_t start, size_t end, int in_fd, int out_fd, pid_t pgid, bool is_bg) {
+    if (pgid == 0) pgid = getpid();
+    setpgid(0, pgid);
+
+    if (is_bg && in_fd == -1) {
+        // Background processes cannot read from terminal stdin
+        int devnull = open("/dev/null", O_RDONLY);
+        if (devnull >= 0) {
+            dup2(devnull, STDIN_FILENO);
+            close(devnull);
+        }
+    }
+
     ParsedCommand cmd;
     parse_redirections(tokens, start, end, &cmd);
 
@@ -116,34 +131,27 @@ static void execute_child_stage(const TokenList *tokens, size_t start, size_t en
     exit(127);
 }
 
-int execute_pipeline(const TokenList *tokens) {
+int execute_pipeline(const TokenList *tokens, bool is_background) {
     if (tokens->count == 0) return 0;
-
-    size_t first_group_end = tokens->count;
-    for (size_t i = 0; i < tokens->count; i++) {
-        if (tokens->tokens[i].type == TOKEN_SEMI || tokens->tokens[i].type == TOKEN_AMP) {
-            first_group_end = i;
-            break;
-        }
-    }
 
     Segment segments[64];
     int num_cmds = 0;
     size_t start = 0;
 
-    for (size_t i = 0; i < first_group_end; i++) {
+    for (size_t i = 0; i < tokens->count; i++) {
         if (tokens->tokens[i].type == TOKEN_PIPE) {
             segments[num_cmds++] = (Segment){.start = start, .end = i};
             start = i + 1;
         }
     }
-    segments[num_cmds++] = (Segment){.start = start, .end = first_group_end};
+    segments[num_cmds++] = (Segment){.start = start, .end = tokens->count};
 
-    if (num_cmds == 1) {
+    // Builtin without background or pipe
+    if (num_cmds == 1 && !is_background) {
         return execute_command_with_redirection(tokens, segments[0].start, segments[0].end);
     }
 
-    int pipes[num_cmds - 1][2];
+    int pipes[num_cmds > 1 ? num_cmds - 1 : 1][2];
     for (int i = 0; i < num_cmds - 1; i++) {
         if (pipe(pipes[i]) < 0) {
             perror("cshell: pipe failed");
@@ -152,6 +160,8 @@ int execute_pipeline(const TokenList *tokens) {
     }
 
     pid_t pids[num_cmds];
+    pid_t pgid = 0;
+
     for (int i = 0; i < num_cmds; i++) {
         pids[i] = fork();
         if (pids[i] == 0) {
@@ -163,8 +173,13 @@ int execute_pipeline(const TokenList *tokens) {
                 if (pipes[j][1] != out_fd) close(pipes[j][1]);
             }
 
-            execute_child_stage(tokens, segments[i].start, segments[i].end, in_fd, out_fd);
+            execute_child_stage(tokens, segments[i].start, segments[i].end, in_fd, out_fd, pgid, is_background);
         }
+
+        if (i == 0) {
+            pgid = pids[0];
+        }
+        setpgid(pids[i], pgid);
     }
 
     for (int i = 0; i < num_cmds - 1; i++) {
@@ -172,6 +187,20 @@ int execute_pipeline(const TokenList *tokens) {
         close(pipes[i][1]);
     }
 
+    // Command representation for job tracking
+    char cmd_name[256] = "";
+    if (tokens->count > 0 && tokens->tokens[0].value) {
+        strncpy(cmd_name, tokens->tokens[0].value, sizeof(cmd_name) - 1);
+    }
+
+    if (is_background) {
+        int job_id = add_job(pgid, pids[0], cmd_name, JOB_RUNNING);
+        printf("[%d] %d\n", job_id, pids[0]);
+        fflush(stdout);
+        return 0;
+    }
+
+    // Foreground wait
     for (int i = 0; i < num_cmds; i++) {
         int status;
         waitpid(pids[i], &status, 0);

@@ -3,6 +3,7 @@
 #include "parser.h"
 #include "prompt.h"
 #include "hop.h"
+#include "jobs.h"
 #include "sequential.h"
 
 #include <stdio.h>
@@ -13,8 +14,10 @@ int main(void) {
     char input[1026];
     init_prompt();
     init_hop();
+    init_jobs();
 
     while (1) {
+        print_completed_jobs();
         print_prompt();
 
         if (!read_input(input, sizeof(input))) {
@@ -43,6 +46,7 @@ int main(void) {
             execute_sequential_commands(&token_list);
         }
 
+        print_completed_jobs();
         free_tokens(&token_list);
     }
 
