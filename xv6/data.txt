@@ -1,0 +1,20 @@
+1. Round Robin: 
+[METRIC] PID 5 (schedulertest): rtime=0, wtime=31, turnaround=31, response=1
+[METRIC] PID 7 (schedulertest): rtime=0, wtime=32, turnaround=32, response=2
+[METRIC] PID 4 (schedulertest): rtime=25, wtime=50, turnaround=75, response=0
+[METRIC] PID 6 (schedulertest): rtime=30, wtime=55, turnaround=85, response=1
+[METRIC] PID 8 (schedulertest): rtime=31, wtime=55, turnaround=86, response=2
+
+2. FIFO:
+[METRIC] PID 4 (schedulertest): rtime=24, wtime=0, turnaround=24, response=0
+[METRIC] PID 6 (schedulertest): rtime=24, wtime=25, turnaround=49, response=25
+[METRIC] PID 8 (schedulertest): rtime=25, wtime=50, turnaround=75, response=50
+[METRIC] PID 5 (schedulertest): rtime=2, wtime=97, turnaround=99, response=24
+[METRIC] PID 7 (schedulertest): rtime=1, wtime=102, turnaround=103, response=50
+
+3. MLFQ:
+[METRIC] PID 5 (schedulertest): rtime=0, wtime=31, turnaround=31, response=1
+[METRIC] PID 7 (schedulertest): rtime=0, wtime=32, turnaround=32, response=2
+[METRIC] PID 4 (schedulertest): rtime=25, wtime=34, turnaround=59, response=0
+[METRIC] PID 6 (schedulertest): rtime=31, wtime=51, turnaround=82, response=1
+[METRIC] PID 8 (schedulertest): rtime=30, wtime=56, turnaround=86, response=2
