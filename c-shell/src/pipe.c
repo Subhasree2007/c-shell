@@ -11,6 +11,7 @@
 #include "resume.h"
 #include "ping.h"
 #include "spy.h"
+#include "snoop.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -81,7 +82,8 @@ static void execute_child_stage(const TokenList *tokens, size_t start, size_t en
                                strcmp(cmd.argv[0], "activities") == 0 ||
                                strcmp(cmd.argv[0], "resume") == 0 ||
                                strcmp(cmd.argv[0], "ping") == 0 ||
-                               strcmp(cmd.argv[0], "spy") == 0);
+                               strcmp(cmd.argv[0], "spy") == 0 ||
+                               strcmp(cmd.argv[0], "snoop") == 0);
             if (is_builtin) {
                 int ret = 0;
                 if (strcmp(cmd.argv[0], "hop") == 0) ret = execute_hop(cmd.argc, cmd.argv);
@@ -92,6 +94,7 @@ static void execute_child_stage(const TokenList *tokens, size_t start, size_t en
                 else if (strcmp(cmd.argv[0], "resume") == 0) ret = execute_resume(cmd.argc, cmd.argv);
                 else if (strcmp(cmd.argv[0], "ping") == 0) ret = execute_ping(cmd.argc, cmd.argv);
                 else if (strcmp(cmd.argv[0], "spy") == 0) ret = execute_ping(cmd.argc, cmd.argv);
+                else if (strcmp(cmd.argv[0], "snoop") == 0) ret = execute_ping(cmd.argc, cmd.argv);
                 exit(ret);
             } else {
                 char *exec_path = resolve_executable_path(cmd.argv[0]);
@@ -126,7 +129,8 @@ static void execute_child_stage(const TokenList *tokens, size_t start, size_t en
                        strcmp(cmd.argv[0], "activities") == 0 ||
                        strcmp(cmd.argv[0], "resume") == 0 ||
                        strcmp(cmd.argv[0], "ping") == 0 ||
-                       strcmp(cmd.argv[0], "spy") == 0);
+                       strcmp(cmd.argv[0], "spy") == 0 ||
+                       strcmp(cmd.argv[0], "snoop") == 0);
     if (is_builtin) {
         int ret = 0;
         if (strcmp(cmd.argv[0], "hop") == 0) ret = execute_hop(cmd.argc, cmd.argv);
@@ -137,6 +141,7 @@ static void execute_child_stage(const TokenList *tokens, size_t start, size_t en
         else if (strcmp(cmd.argv[0], "resume") == 0) ret = execute_resume(cmd.argc, cmd.argv);
         else if (strcmp(cmd.argv[0], "ping") == 0) ret = execute_ping(cmd.argc, cmd.argv);
         else if (strcmp(cmd.argv[0], "spy") == 0) ret = execute_ping(cmd.argc, cmd.argv);
+        else if (strcmp(cmd.argv[0], "snoop") == 0) ret = execute_ping(cmd.argc, cmd.argv);
         exit(ret);
     }
 
@@ -179,7 +184,8 @@ int execute_pipeline(const TokenList *tokens, bool is_background) {
                                strcmp(single_cmd.argv[0], "activities") == 0 ||
                                strcmp(single_cmd.argv[0], "resume") == 0 ||
                                strcmp(single_cmd.argv[0], "ping") == 0 ||
-                               strcmp(single_cmd.argv[0], "spy") == 0);
+                               strcmp(single_cmd.argv[0], "spy") == 0 ||
+                               strcmp(single_cmd.argv[0], "snoop") == 0);
             if (is_builtin && single_cmd.in_count == 0 && single_cmd.out_count == 0) {
                 int ret = execute_simple_command(single_cmd.argc, single_cmd.argv);
                 free_parsed_command(&single_cmd);
