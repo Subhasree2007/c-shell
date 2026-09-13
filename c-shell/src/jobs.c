@@ -18,7 +18,6 @@ typedef struct {
 
 static Job jobs[MAX_JOBS];
 static int job_count = 0;
-static int next_job_id = 1;
 
 pid_t shell_pgid = 0;
 
@@ -118,8 +117,10 @@ Job *get_most_recent_job(void) {
     return NULL;
 }
 
+static int next_job_id = 1;
+
 int add_job_with_procs(pid_t pgid, const ProcessInfo *procs, int count, const char *full_cmd, JobState state) {
-    // Check if group already tracked
+    // If process group is already tracked (e.g. stopped previously), update it
     for (int i = 0; i < job_count; i++) {
         if (jobs[i].pgid == pgid) {
             jobs[i].state = state;
@@ -133,17 +134,18 @@ int add_job_with_procs(pid_t pgid, const ProcessInfo *procs, int count, const ch
 
     if (job_count >= MAX_JOBS) return -1;
 
-    int assigned_id = next_job_id++;
-    jobs[job_count].job_id = assigned_id;
-    jobs[job_count].pgid = pgid;
-    jobs[job_count].proc_count = count;
+    int assigned_id = next_job_id++; // Strictly monotonic: 1, 2, 3, 4...
+    int idx = job_count++;
+
+    jobs[idx].job_id = assigned_id;
+    jobs[idx].pgid = pgid;
+    jobs[idx].proc_count = count;
     for (int i = 0; i < count; i++) {
-        jobs[job_count].procs[i] = procs[i];
+        jobs[idx].procs[i] = procs[i];
     }
-    strncpy(jobs[job_count].full_cmd, full_cmd, sizeof(jobs[job_count].full_cmd) - 1);
-    jobs[job_count].full_cmd[sizeof(jobs[job_count].full_cmd) - 1] = '\0';
-    jobs[job_count].state = state;
-    job_count++;
+    strncpy(jobs[idx].full_cmd, full_cmd, sizeof(jobs[idx].full_cmd) - 1);
+    jobs[idx].full_cmd[sizeof(jobs[idx].full_cmd) - 1] = '\0';
+    jobs[idx].state = state;
 
     return assigned_id;
 }
@@ -163,10 +165,19 @@ void print_completed_jobs(void) {
 
                 if (jobs[j].procs[0].pid == pid && jobs[j].state != JOB_DONE) {
                     jobs[j].state = JOB_DONE;
+
+                    // Extract base command (first word only)
+                    char base_cmd[64];
+                    strncpy(base_cmd, jobs[j].procs[0].name, sizeof(base_cmd) - 1);
+                    base_cmd[sizeof(base_cmd) - 1] = '\0';
+                    char *space = strchr(base_cmd, ' ');
+                    if (space) *space = '\0';
+
+                    // Notice: NO trailing period per assignment specs
                     if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {
-                        printf("%s with pid %d exited normally.\n", jobs[j].procs[0].name, pid);
+                        printf("%s with pid %d exited normally\n", base_cmd, pid);
                     } else {
-                        printf("%s with pid %d exited abnormally.\n", jobs[j].procs[0].name, pid);
+                        printf("%s with pid %d exited abnormally\n", base_cmd, pid);
                     }
                     fflush(stdout);
                 }

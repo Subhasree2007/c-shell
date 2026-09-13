@@ -9,6 +9,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
+#include <time.h>
 
 int main(void) {
     char input[1026];
@@ -45,7 +47,8 @@ int main(void) {
         if (token_list.count > 0) {
             execute_sequential_commands(&token_list);
         }
-
+        struct timespec ts = {.tv_sec = 0, .tv_nsec = 15000000L};
+        nanosleep(&ts, NULL);
         print_completed_jobs();
         free_tokens(&token_list);
     }
