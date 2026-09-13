@@ -15,6 +15,7 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <signal.h>
 
 typedef struct {
     size_t start;
@@ -25,8 +26,14 @@ static void execute_child_stage(const TokenList *tokens, size_t start, size_t en
     if (pgid == 0) pgid = getpid();
     setpgid(0, pgid);
 
+    // Default signal dispositions for child processes
+    signal(SIGINT, SIG_DFL);
+    signal(SIGTSTP, SIG_DFL);
+    signal(SIGTTOU, SIG_DFL);
+    signal(SIGTTIN, SIG_DFL);
+
     if (is_bg && in_fd == -1) {
-        // Background processes cannot read from terminal stdin
+        // Disconnect background jobs from terminal input
         int devnull = open("/dev/null", O_RDONLY);
         if (devnull >= 0) {
             dup2(devnull, STDIN_FILENO);
@@ -45,7 +52,7 @@ static void execute_child_stage(const TokenList *tokens, size_t start, size_t en
         close(in_fd);
     }
 
-    // 2. Explicit File Input Redirection
+    // 2. Explicit Input Redirection (<, <<)
     if (cmd.in_count > 0) {
         int stream_in = setup_input_stream(cmd.in_files, cmd.in_count);
         if (stream_in < 0) exit(1);
@@ -59,7 +66,7 @@ static void execute_child_stage(const TokenList *tokens, size_t start, size_t en
         close(out_fd);
     }
 
-    // 4. Explicit File Output Redirection
+    // 4. Explicit Output Redirection (>, >>)
     if (cmd.out_count > 0) {
         int stream_pipe[2];
         if (pipe(stream_pipe) < 0) exit(1);
@@ -107,15 +114,17 @@ static void execute_child_stage(const TokenList *tokens, size_t start, size_t en
     }
 
     bool is_builtin = (strcmp(cmd.argv[0], "hop") == 0 ||
-                       strcmp(cmd.argv[0], "reveal") == 0 ||
-                       strcmp(cmd.argv[0], "peek") == 0 ||
-                       strcmp(cmd.argv[0], "locate") == 0);
+                        strcmp(cmd.argv[0], "reveal") == 0 ||
+                        strcmp(cmd.argv[0], "peek") == 0 ||
+                        strcmp(cmd.argv[0], "locate") == 0 ||
+                        strcmp(cmd.argv[0], "activities") == 0);
     if (is_builtin) {
         int ret = 0;
         if (strcmp(cmd.argv[0], "hop") == 0) ret = execute_hop(cmd.argc, cmd.argv);
         else if (strcmp(cmd.argv[0], "reveal") == 0) ret = execute_reveal(cmd.argc, cmd.argv);
         else if (strcmp(cmd.argv[0], "peek") == 0) ret = execute_peek(cmd.argc, cmd.argv);
         else if (strcmp(cmd.argv[0], "locate") == 0) ret = execute_locate(cmd.argc, cmd.argv);
+        else if (strcmp(cmd.argv[0], "activities") == 0) ret = execute_activities(cmd.argc, cmd.argv);
         exit(ret);
     }
 
@@ -146,9 +155,23 @@ int execute_pipeline(const TokenList *tokens, bool is_background) {
     }
     segments[num_cmds++] = (Segment){.start = start, .end = tokens->count};
 
-    // Builtin without background or pipe
+    // Shell builtins without redirection run directly in parent shell
     if (num_cmds == 1 && !is_background) {
-        return execute_command_with_redirection(tokens, segments[0].start, segments[0].end);
+        ParsedCommand single_cmd;
+        parse_redirections(tokens, segments[0].start, segments[0].end, &single_cmd);
+        if (single_cmd.argc > 0) {
+            bool is_builtin = (strcmp(single_cmd.argv[0], "hop") == 0 ||
+                               strcmp(single_cmd.argv[0], "reveal") == 0 ||
+                               strcmp(single_cmd.argv[0], "peek") == 0 ||
+                               strcmp(single_cmd.argv[0], "locate") == 0 ||
+                               strcmp(single_cmd.argv[0], "activities") == 0);
+            if (is_builtin && single_cmd.in_count == 0 && single_cmd.out_count == 0) {
+                int ret = execute_simple_command(single_cmd.argc, single_cmd.argv);
+                free_parsed_command(&single_cmd);
+                return ret;
+            }
+        }
+        free_parsed_command(&single_cmd);
     }
 
     int pipes[num_cmds > 1 ? num_cmds - 1 : 1][2];
@@ -187,19 +210,30 @@ int execute_pipeline(const TokenList *tokens, bool is_background) {
         close(pipes[i][1]);
     }
 
-    // Command representation for job tracking
+    // Populate process metadata
     ProcessInfo procs[num_cmds];
     for (int i = 0; i < num_cmds; i++) {
         procs[i].pid = pids[i];
         procs[i].state = JOB_RUNNING;
         procs[i].name[0] = '\0';
 
-        // Extract binary name
+        // Reconstruct the full command string for this stage (e.g., "sleep 100")
+        size_t current_len = 0;
         for (size_t s = segments[i].start; s < segments[i].end; s++) {
             if (tokens->tokens[s].type == TOKEN_WORD) {
-                strncpy(procs[i].name, tokens->tokens[s].value, sizeof(procs[i].name) - 1);
-                procs[i].name[sizeof(procs[i].name) - 1] = '\0';
-                break;
+                const char *val = tokens->tokens[s].value;
+                size_t val_len = strlen(val);
+
+                if (current_len > 0 && current_len + 1 < sizeof(procs[i].name)) {
+                    procs[i].name[current_len++] = ' ';
+                    procs[i].name[current_len] = '\0';
+                }
+
+                if (current_len + val_len < sizeof(procs[i].name)) {
+                    strncpy(procs[i].name + current_len, val, sizeof(procs[i].name) - current_len - 1);
+                    current_len += val_len;
+                    procs[i].name[sizeof(procs[i].name) - 1] = '\0';
+                }
             }
         }
     }
@@ -211,10 +245,38 @@ int execute_pipeline(const TokenList *tokens, bool is_background) {
         return 0;
     }
 
-    // Foreground wait
+    // Give foreground terminal access to child group
+    tcsetpgrp(STDIN_FILENO, pgid);
+
+    bool stopped = false;
+    bool signaled = false;
     for (int i = 0; i < num_cmds; i++) {
         int status;
-        waitpid(pids[i], &status, 0);
+        waitpid(pids[i], &status, WUNTRACED);
+        if (WIFSTOPPED(status)) {
+            stopped = true;
+            procs[i].state = JOB_STOPPED;
+        } else if (WIFSIGNALED(status)) {
+            signaled = true;
+            procs[i].state = JOB_DONE;
+        } else if (WIFEXITED(status)) {
+            procs[i].state = JOB_DONE;
+        }
+    }
+
+    // Reclaim terminal control back for the shell
+    tcsetpgrp(STDIN_FILENO, shell_pgid);
+
+    if (signaled) {
+        printf("\n");
+        fflush(stdout);
+    }
+
+    if (stopped) {
+        int job_id = add_job_with_procs(pgid, procs, num_cmds, procs[0].name, JOB_STOPPED);
+        // Format matches: [1] + Stopped    sleep 100
+        printf("\n[%d] + Stopped    %s\n", job_id, procs[0].name);
+        fflush(stdout);
     }
 
     return 0;

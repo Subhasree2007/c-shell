@@ -20,8 +20,17 @@ static Job jobs[MAX_JOBS];
 static int job_count = 0;
 static int next_job_id = 1;
 
+pid_t shell_pgid = 0;
+
 static volatile sig_atomic_t term_count = 0;
 static TerminatedInfo terminated[MAX_JOBS];
+
+static void handle_sigint_prompt(int sig) {
+    (void)sig;
+    const char nl = '\n';
+    ssize_t ret = write(STDOUT_FILENO, &nl, 1);
+    (void)ret;
+}
 
 void handle_sigchld(int sig) {
     (void)sig;
@@ -30,7 +39,18 @@ void handle_sigchld(int sig) {
     pid_t pid;
 
     while ((pid = waitpid(-1, &status, WNOHANG | WUNTRACED | WCONTINUED)) > 0) {
-        if (WIFEXITED(status) || WIFSIGNALED(status)) {
+        if (WIFSTOPPED(status)) {
+            for (int j = 0; j < job_count; j++) {
+                for (int k = 0; k < jobs[j].proc_count; k++) {
+                    if (jobs[j].procs[k].pid == pid) {
+                        jobs[j].procs[k].state = JOB_STOPPED;
+                    }
+                }
+                if (jobs[j].procs[0].pid == pid) {
+                    jobs[j].state = JOB_STOPPED;
+                }
+            }
+        } else if (WIFEXITED(status) || WIFSIGNALED(status)) {
             if (term_count < MAX_JOBS) {
                 terminated[term_count].pid = pid;
                 terminated[term_count].status = status;
@@ -42,7 +62,24 @@ void handle_sigchld(int sig) {
     errno = saved_errno;
 }
 
-void init_jobs(void) {
+void init_signals_and_terminal(void) {
+    // Catch Ctrl-C to reprint prompt on newline when sitting idle
+    struct sigaction sa_int;
+    sa_int.sa_handler = handle_sigint_prompt;
+    sigemptyset(&sa_int.sa_mask);
+    sa_int.sa_flags = 0;
+    sigaction(SIGINT, &sa_int, NULL);
+
+    // Shell ignores Ctrl-Z and terminal output signals
+    signal(SIGTSTP, SIG_IGN);
+    signal(SIGTTOU, SIG_IGN);
+    signal(SIGTTIN, SIG_IGN);
+
+    // Save shell foreground group
+    shell_pgid = getpgrp();
+    tcsetpgrp(STDIN_FILENO, shell_pgid);
+
+    // Asynchronous SIGCHLD reaper
     struct sigaction sa;
     sa.sa_handler = handle_sigchld;
     sigemptyset(&sa.sa_mask);
@@ -50,7 +87,50 @@ void init_jobs(void) {
     sigaction(SIGCHLD, &sa, NULL);
 }
 
+void init_jobs(void) {
+    init_signals_and_terminal();
+}
+
+Job *get_job_by_pgid(pid_t pgid) {
+    for (int i = 0; i < job_count; i++) {
+        if (jobs[i].pgid == pgid && jobs[i].state != JOB_DONE) {
+            return &jobs[i];
+        }
+    }
+    return NULL;
+}
+
+Job *get_job_by_id(int job_id) {
+    for (int i = 0; i < job_count; i++) {
+        if (jobs[i].job_id == job_id && jobs[i].state != JOB_DONE) {
+            return &jobs[i];
+        }
+    }
+    return NULL;
+}
+
+Job *get_most_recent_job(void) {
+    for (int i = job_count - 1; i >= 0; i--) {
+        if (jobs[i].state != JOB_DONE) {
+            return &jobs[i];
+        }
+    }
+    return NULL;
+}
+
 int add_job_with_procs(pid_t pgid, const ProcessInfo *procs, int count, const char *full_cmd, JobState state) {
+    // Check if group already tracked
+    for (int i = 0; i < job_count; i++) {
+        if (jobs[i].pgid == pgid) {
+            jobs[i].state = state;
+            for (int k = 0; k < count; k++) {
+                jobs[i].procs[k] = procs[k];
+            }
+            jobs[i].proc_count = count;
+            return jobs[i].job_id;
+        }
+    }
+
     if (job_count >= MAX_JOBS) return -1;
 
     int assigned_id = next_job_id++;
@@ -81,7 +161,6 @@ void print_completed_jobs(void) {
                     }
                 }
 
-                // Check if lead pid terminated
                 if (jobs[j].procs[0].pid == pid && jobs[j].state != JOB_DONE) {
                     jobs[j].state = JOB_DONE;
                     if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {
@@ -101,7 +180,6 @@ int execute_activities(int argc, char **argv) {
     (void)argc;
     (void)argv;
 
-    // Prune status across all tracked processes
     for (int i = 0; i < job_count; i++) {
         bool all_done = true;
         for (int k = 0; k < jobs[i].proc_count; k++) {
@@ -125,7 +203,6 @@ int execute_activities(int argc, char **argv) {
         }
     }
 
-    // Print active groups
     for (int i = 0; i < job_count; i++) {
         if (jobs[i].state == JOB_DONE) continue;
 

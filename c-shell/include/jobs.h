@@ -25,10 +25,17 @@ typedef struct {
     JobState state;
 } Job;
 
+extern pid_t shell_pgid;
+
 void init_jobs(void);
+void init_signals_and_terminal(void);
 int add_job_with_procs(pid_t pgid, const ProcessInfo *procs, int count, const char *full_cmd, JobState state);
 void print_completed_jobs(void);
 void handle_sigchld(int sig);
 int execute_activities(int argc, char **argv);
 
-#endif /* JOBS_H */
+Job *get_job_by_pgid(pid_t pgid);
+Job *get_job_by_id(int job_id);
+Job *get_most_recent_job(void);
+
+#endif

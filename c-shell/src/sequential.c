@@ -1,6 +1,7 @@
 #include "sequential.h"
 #include "pipe.h"
-#include "jobs.h"
+
+#include <stdbool.h>
 
 typedef struct {
     size_t start;
@@ -40,6 +41,8 @@ int execute_sequential_commands(const TokenList *tokens) {
         sub_tokens.capacity = sub_tokens.count;
 
         int ret = execute_pipeline(&sub_tokens, blocks[i].is_background);
+
+        // Failure isolation: if a foreground command fails (non-zero), halt subsequent commands
         if (!blocks[i].is_background && ret != 0) {
             break;
         }
