@@ -7,6 +7,7 @@
 #include "locate.h"
 #include "activities.h"
 #include "resume.h"
+#include "ping.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -23,6 +24,7 @@ int execute_simple_command(int argc, char **argv) {
     if (strcmp(argv[0], "locate") == 0) return execute_locate(argc, argv);
     if (strcmp(argv[0], "activities") == 0) return execute_activities_cmd(argc, argv);
     if (strcmp(argv[0], "resume") == 0) return execute_resume(argc, argv);
+    if (strcmp(argv[0], "ping") == 0) return execute_ping(argc, argv);
 
     char *exec_path = resolve_executable_path(argv[0]);
     if (!exec_path) {
