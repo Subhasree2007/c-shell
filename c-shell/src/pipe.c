@@ -164,7 +164,8 @@ int execute_pipeline(const TokenList *tokens, bool is_background) {
                                strcmp(single_cmd.argv[0], "reveal") == 0 ||
                                strcmp(single_cmd.argv[0], "peek") == 0 ||
                                strcmp(single_cmd.argv[0], "locate") == 0 ||
-                               strcmp(single_cmd.argv[0], "activities") == 0);
+                               strcmp(single_cmd.argv[0], "activities") == 0 ||
+                               strcmp(single_cmd.argv[0], "resume") == 0);
             if (is_builtin && single_cmd.in_count == 0 && single_cmd.out_count == 0) {
                 int ret = execute_simple_command(single_cmd.argc, single_cmd.argv);
                 free_parsed_command(&single_cmd);
