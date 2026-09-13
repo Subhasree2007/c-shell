@@ -7,6 +7,9 @@
 #include "reveal.h"
 #include "peek.h"
 #include "locate.h"
+#include "activities.h"
+#include "resume.h"
+#include "ping.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -32,14 +35,6 @@ static void execute_child_stage(const TokenList *tokens, size_t start, size_t en
     signal(SIGTTOU, SIG_DFL);
     signal(SIGTTIN, SIG_DFL);
 
-    if (is_bg && in_fd == -1) {
-        // Disconnect background jobs from terminal input
-        int devnull = open("/dev/null", O_RDONLY);
-        if (devnull >= 0) {
-            dup2(devnull, STDIN_FILENO);
-            close(devnull);
-        }
-    }
 
     ParsedCommand cmd;
     parse_redirections(tokens, start, end, &cmd);
@@ -77,16 +72,23 @@ static void execute_child_stage(const TokenList *tokens, size_t start, size_t en
             close(stream_pipe[0]);
             close(stream_pipe[1]);
 
+            // --- BLOCK 1: Built-in execution with output redirection ---
             bool is_builtin = (strcmp(cmd.argv[0], "hop") == 0 ||
                                strcmp(cmd.argv[0], "reveal") == 0 ||
                                strcmp(cmd.argv[0], "peek") == 0 ||
-                               strcmp(cmd.argv[0], "locate") == 0);
+                               strcmp(cmd.argv[0], "locate") == 0 ||
+                               strcmp(cmd.argv[0], "activities") == 0 ||
+                               strcmp(cmd.argv[0], "resume") == 0 ||
+                               strcmp(cmd.argv[0], "ping") == 0);
             if (is_builtin) {
                 int ret = 0;
                 if (strcmp(cmd.argv[0], "hop") == 0) ret = execute_hop(cmd.argc, cmd.argv);
                 else if (strcmp(cmd.argv[0], "reveal") == 0) ret = execute_reveal(cmd.argc, cmd.argv);
                 else if (strcmp(cmd.argv[0], "peek") == 0) ret = execute_peek(cmd.argc, cmd.argv);
                 else if (strcmp(cmd.argv[0], "locate") == 0) ret = execute_locate(cmd.argc, cmd.argv);
+                else if (strcmp(cmd.argv[0], "activities") == 0) ret = execute_activities(cmd.argc, cmd.argv);
+                else if (strcmp(cmd.argv[0], "resume") == 0) ret = execute_resume(cmd.argc, cmd.argv);
+                else if (strcmp(cmd.argv[0], "ping") == 0) ret = execute_ping(cmd.argc, cmd.argv);
                 exit(ret);
             } else {
                 char *exec_path = resolve_executable_path(cmd.argv[0]);
@@ -113,11 +115,14 @@ static void execute_child_stage(const TokenList *tokens, size_t start, size_t en
         exit(0);
     }
 
+    // --- BLOCK 2: Built-in execution without output redirection ---
     bool is_builtin = (strcmp(cmd.argv[0], "hop") == 0 ||
-                        strcmp(cmd.argv[0], "reveal") == 0 ||
-                        strcmp(cmd.argv[0], "peek") == 0 ||
-                        strcmp(cmd.argv[0], "locate") == 0 ||
-                        strcmp(cmd.argv[0], "activities") == 0);
+                       strcmp(cmd.argv[0], "reveal") == 0 ||
+                       strcmp(cmd.argv[0], "peek") == 0 ||
+                       strcmp(cmd.argv[0], "locate") == 0 ||
+                       strcmp(cmd.argv[0], "activities") == 0 ||
+                       strcmp(cmd.argv[0], "resume") == 0 ||
+                       strcmp(cmd.argv[0], "ping") == 0);
     if (is_builtin) {
         int ret = 0;
         if (strcmp(cmd.argv[0], "hop") == 0) ret = execute_hop(cmd.argc, cmd.argv);
@@ -125,6 +130,8 @@ static void execute_child_stage(const TokenList *tokens, size_t start, size_t en
         else if (strcmp(cmd.argv[0], "peek") == 0) ret = execute_peek(cmd.argc, cmd.argv);
         else if (strcmp(cmd.argv[0], "locate") == 0) ret = execute_locate(cmd.argc, cmd.argv);
         else if (strcmp(cmd.argv[0], "activities") == 0) ret = execute_activities(cmd.argc, cmd.argv);
+        else if (strcmp(cmd.argv[0], "resume") == 0) ret = execute_resume(cmd.argc, cmd.argv);
+        else if (strcmp(cmd.argv[0], "ping") == 0) ret = execute_ping(cmd.argc, cmd.argv);
         exit(ret);
     }
 
@@ -165,7 +172,8 @@ int execute_pipeline(const TokenList *tokens, bool is_background) {
                                strcmp(single_cmd.argv[0], "peek") == 0 ||
                                strcmp(single_cmd.argv[0], "locate") == 0 ||
                                strcmp(single_cmd.argv[0], "activities") == 0 ||
-                               strcmp(single_cmd.argv[0], "resume") == 0);
+                               strcmp(single_cmd.argv[0], "resume") == 0 ||
+                               strcmp(single_cmd.argv[0], "ping") == 0);
             if (is_builtin && single_cmd.in_count == 0 && single_cmd.out_count == 0) {
                 int ret = execute_simple_command(single_cmd.argc, single_cmd.argv);
                 free_parsed_command(&single_cmd);
@@ -265,7 +273,7 @@ int execute_pipeline(const TokenList *tokens, bool is_background) {
         }
     }
 
-    // Reclaim terminal control back for the shell
+    // Reclaim terminal control back to shell
     tcsetpgrp(STDIN_FILENO, shell_pgid);
 
     if (signaled) {
