@@ -50,15 +50,18 @@ void init_jobs(void) {
     sigaction(SIGCHLD, &sa, NULL);
 }
 
-int add_job(pid_t pgid, pid_t first_pid, const char *cmd, JobState state) {
+int add_job_with_procs(pid_t pgid, const ProcessInfo *procs, int count, const char *full_cmd, JobState state) {
     if (job_count >= MAX_JOBS) return -1;
 
     int assigned_id = next_job_id++;
     jobs[job_count].job_id = assigned_id;
     jobs[job_count].pgid = pgid;
-    jobs[job_count].first_pid = first_pid;
-    strncpy(jobs[job_count].command, cmd, sizeof(jobs[job_count].command) - 1);
-    jobs[job_count].command[sizeof(jobs[job_count].command) - 1] = '\0';
+    jobs[job_count].proc_count = count;
+    for (int i = 0; i < count; i++) {
+        jobs[job_count].procs[i] = procs[i];
+    }
+    strncpy(jobs[job_count].full_cmd, full_cmd, sizeof(jobs[job_count].full_cmd) - 1);
+    jobs[job_count].full_cmd[sizeof(jobs[job_count].full_cmd) - 1] = '\0';
     jobs[job_count].state = state;
     job_count++;
 
@@ -72,18 +75,68 @@ void print_completed_jobs(void) {
             int status = terminated[i].status;
 
             for (int j = 0; j < job_count; j++) {
-                if (jobs[j].first_pid == pid && jobs[j].state != JOB_DONE) {
+                for (int k = 0; k < jobs[j].proc_count; k++) {
+                    if (jobs[j].procs[k].pid == pid) {
+                        jobs[j].procs[k].state = JOB_DONE;
+                    }
+                }
+
+                // Check if lead pid terminated
+                if (jobs[j].procs[0].pid == pid && jobs[j].state != JOB_DONE) {
                     jobs[j].state = JOB_DONE;
                     if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {
-                        printf("%s with pid %d exited normally.\n", jobs[j].command, pid);
+                        printf("%s with pid %d exited normally.\n", jobs[j].procs[0].name, pid);
                     } else {
-                        printf("%s with pid %d exited abnormally.\n", jobs[j].command, pid);
+                        printf("%s with pid %d exited abnormally.\n", jobs[j].procs[0].name, pid);
                     }
                     fflush(stdout);
-                    break;
                 }
             }
             terminated[i].reported = true;
         }
     }
+}
+
+int execute_activities(int argc, char **argv) {
+    (void)argc;
+    (void)argv;
+
+    // Prune status across all tracked processes
+    for (int i = 0; i < job_count; i++) {
+        bool all_done = true;
+        for (int k = 0; k < jobs[i].proc_count; k++) {
+            int status;
+            pid_t res = waitpid(jobs[i].procs[k].pid, &status, WNOHANG | WUNTRACED | WCONTINUED);
+            if (res > 0) {
+                if (WIFEXITED(status) || WIFSIGNALED(status)) {
+                    jobs[i].procs[k].state = JOB_DONE;
+                } else if (WIFSTOPPED(status)) {
+                    jobs[i].procs[k].state = JOB_STOPPED;
+                } else if (WIFCONTINUED(status)) {
+                    jobs[i].procs[k].state = JOB_RUNNING;
+                }
+            }
+            if (jobs[i].procs[k].state != JOB_DONE) {
+                all_done = false;
+            }
+        }
+        if (all_done) {
+            jobs[i].state = JOB_DONE;
+        }
+    }
+
+    // Print active groups
+    for (int i = 0; i < job_count; i++) {
+        if (jobs[i].state == JOB_DONE) continue;
+
+        printf("[%d] pgid %d\n", jobs[i].job_id, jobs[i].pgid);
+        for (int k = 0; k < jobs[i].proc_count; k++) {
+            if (jobs[i].procs[k].state == JOB_DONE) continue;
+
+            const char *state_str = (jobs[i].procs[k].state == JOB_STOPPED) ? "Stopped" : "Running";
+            printf("  %d %s   %s\n", jobs[i].procs[k].pid, jobs[i].procs[k].name, state_str);
+        }
+    }
+    fflush(stdout);
+    return 0;
 }

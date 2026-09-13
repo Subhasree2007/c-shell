@@ -5,6 +5,7 @@
 #include "reveal.h"
 #include "peek.h"
 #include "locate.h"
+#include "activities.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,6 +20,7 @@ int execute_simple_command(int argc, char **argv) {
     if (strcmp(argv[0], "reveal") == 0) return execute_reveal(argc, argv);
     if (strcmp(argv[0], "peek") == 0) return execute_peek(argc, argv);
     if (strcmp(argv[0], "locate") == 0) return execute_locate(argc, argv);
+    if (strcmp(argv[0], "activities") == 0) return execute_activities_cmd(argc, argv);
 
     char *exec_path = resolve_executable_path(argv[0]);
     if (!exec_path) {

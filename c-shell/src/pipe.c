@@ -188,13 +188,24 @@ int execute_pipeline(const TokenList *tokens, bool is_background) {
     }
 
     // Command representation for job tracking
-    char cmd_name[256] = "";
-    if (tokens->count > 0 && tokens->tokens[0].value) {
-        strncpy(cmd_name, tokens->tokens[0].value, sizeof(cmd_name) - 1);
+    ProcessInfo procs[num_cmds];
+    for (int i = 0; i < num_cmds; i++) {
+        procs[i].pid = pids[i];
+        procs[i].state = JOB_RUNNING;
+        procs[i].name[0] = '\0';
+
+        // Extract binary name
+        for (size_t s = segments[i].start; s < segments[i].end; s++) {
+            if (tokens->tokens[s].type == TOKEN_WORD) {
+                strncpy(procs[i].name, tokens->tokens[s].value, sizeof(procs[i].name) - 1);
+                procs[i].name[sizeof(procs[i].name) - 1] = '\0';
+                break;
+            }
+        }
     }
 
     if (is_background) {
-        int job_id = add_job(pgid, pids[0], cmd_name, JOB_RUNNING);
+        int job_id = add_job_with_procs(pgid, procs, num_cmds, procs[0].name, JOB_RUNNING);
         printf("[%d] %d\n", job_id, pids[0]);
         fflush(stdout);
         return 0;
